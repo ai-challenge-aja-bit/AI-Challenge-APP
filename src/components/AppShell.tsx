@@ -1,11 +1,12 @@
 import { type ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, Package, Boxes, Store, Users } from "lucide-react";
+import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import { LayoutDashboard, Package, Boxes, Store, Users, LogOut } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SyncStatus } from "@/components/SyncStatus";
 import { AICopilot } from "@/components/AICopilot";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -18,7 +19,14 @@ const nav = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate({ to: "/auth" });
+  };
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-md flex-col bg-background">
@@ -30,8 +38,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2">
           <SyncStatus />
           <LanguageSwitcher />
+          <button
+            onClick={handleSignOut}
+            aria-label="Se déconnecter"
+            className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-muted-foreground transition hover:text-destructive"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </header>
+
 
       {/* Content */}
       <main className="flex-1 px-4 pb-28 pt-4">{children}</main>
