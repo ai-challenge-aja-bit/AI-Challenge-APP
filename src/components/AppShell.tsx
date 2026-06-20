@@ -19,7 +19,14 @@ const nav = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate({ to: "/auth" });
+  };
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-md flex-col bg-background">
@@ -31,8 +38,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2">
           <SyncStatus />
           <LanguageSwitcher />
+          <button
+            onClick={handleSignOut}
+            aria-label="Se déconnecter"
+            className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-muted-foreground transition hover:text-destructive"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </header>
+
 
       {/* Content */}
       <main className="flex-1 px-4 pb-28 pt-4">{children}</main>
