@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -17,61 +17,83 @@ import {
   Wallet,
   AlertTriangle,
   Sparkles,
-  TrendingUp,
   Megaphone,
-  Brain,
   ArrowRight,
   Store,
 } from "lucide-react";
 import { StatCard } from "@/components/StatCard";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import {
-  totals,
-  fmt,
-  dailySales,
-  weeklySales,
-  monthlySales,
-  products,
-  stockStatus,
-  aiRecommendations,
-} from "@/lib/data";
+import { fmtFCFA } from "@/lib/db";
+import { useProducts, useCustomers, useOrders, useRecentSales } from "@/hooks/use-data";
+import { useAuth } from "@/hooks/use-auth";
 
 export const Route = createFileRoute("/app/dashboard")({
   head: () => ({ meta: [{ title: "Tableau de bord — FÈRÈ_SÔ" }] }),
   component: Dashboard,
 });
 
-const ranges = {
-  Jour: dailySales,
-  Semaine: weeklySales,
-  Mois: monthlySales,
-} as const;
+const ranges = { Jour: 7, Semaine: 28, Mois: 180 } as const;
 
-const recIcon = { stock: AlertTriangle, marketing: Megaphone, strategy: Brain, demand: TrendingUp };
+function bucketSales(
+  sales: { created_at: string; amount: number }[],
+  days: number,
+) {
+  const now = Date.now();
+  const groups = days <= 7 ? 7 : days <= 28 ? 4 : 6;
+  const span = days / groups;
+  const labels7 = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+  const out = Array.from({ length: groups }, (_, i) => {
+    const end = now - (groups - 1 - i) * span * 86400000;
+    const start = end - span * 86400000;
+    const inBucket = sales.filter((s) => {
+      const t = new Date(s.created_at).getTime();
+      return t > start && t <= end + 86400000;
+    });
+    let label: string;
+    if (days <= 7) label = labels7[new Date(end).getDay()];
+    else if (days <= 28) label = `S${i + 1}`;
+    else label = new Date(end).toLocaleDateString("fr-FR", { month: "short" });
+    return {
+      label,
+      revenue: inBucket.reduce((a, s) => a + Number(s.amount), 0),
+      sales: inBucket.length,
+    };
+  });
+  return out;
+}
 
 function Dashboard() {
+  const { user } = useAuth();
   const [range, setRange] = useState<keyof typeof ranges>("Jour");
-  const data = ranges[range];
-  const lowStock = products.filter((p) => stockStatus(p) === "low");
+  const { data: products = [], isLoading: pL } = useProducts();
+  const { data: customers = [] } = useCustomers();
+  const { data: orders = [] } = useOrders();
+  const { data: sales = [] } = useRecentSales(180);
+
+  const chart = useMemo(() => bucketSales(sales, ranges[range]), [sales, range]);
+  const totalRevenue = sales.reduce((a, s) => a + Number(s.amount), 0);
+  const lowStock = products.filter((p) => p.quantity <= p.low_stock_threshold);
+
+  const greetingName =
+    (user?.user_metadata?.full_name as string | undefined) ?? user?.email?.split("@")[0] ?? "";
 
   return (
     <div className="space-y-6">
       <div>
         <p className="text-sm text-muted-foreground">Bonjour 👋</p>
-        <h1 className="font-display text-2xl font-extrabold">Boutique Soumaré</h1>
+        <h1 className="font-display text-2xl font-extrabold">{greetingName || "Votre commerce"}</h1>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-2 gap-3">
-        <StatCard icon={Package} label="Produits" value={String(totals.products)} trend="+3 ce mois" />
-        <StatCard icon={Users} label="Clients" value={String(totals.customers)} trend="+12 ce mois" accent="gold" />
-        <StatCard icon={ShoppingCart} label="Ventes" value={totals.sales.toLocaleString("fr-FR")} trend="+8%" accent="gold" />
-        <StatCard icon={Wallet} label="Revenu" value={fmt(totals.revenue)} trend="+8%" />
+        <StatCard icon={Package} label="Produits" value={String(products.length)} />
+        <StatCard icon={Users} label="Clients" value={String(customers.length)} accent="gold" />
+        <StatCard icon={ShoppingCart} label="Commandes" value={orders.length.toLocaleString("fr-FR")} accent="gold" />
+        <StatCard icon={Wallet} label="Revenu (30j)" value={fmtFCFA(sales.filter((s) => new Date(s.created_at).getTime() > Date.now() - 30 * 86400000).reduce((a, s) => a + Number(s.amount), 0))} />
       </div>
 
-      {/* Sales chart */}
       <Card className="rounded-2xl border-none p-4 shadow-card">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-base font-bold">Ventes</h2>
@@ -91,7 +113,7 @@ function Dashboard() {
           </div>
         </div>
         <ResponsiveContainer width="100%" height={160}>
-          <AreaChart data={data} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
+          <AreaChart data={chart} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
             <defs>
               <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.4} />
@@ -103,18 +125,17 @@ function Dashboard() {
             <Tooltip
               cursor={{ stroke: "var(--color-primary)" }}
               contentStyle={{ borderRadius: 12, border: "1px solid var(--color-border)", fontSize: 12 }}
-              formatter={(v: number) => [fmt(v), "Revenu"]}
+              formatter={(v: number) => [fmtFCFA(v), "Revenu"]}
             />
             <Area type="monotone" dataKey="revenue" stroke="var(--color-primary)" strokeWidth={2.5} fill="url(#rev)" />
           </AreaChart>
         </ResponsiveContainer>
       </Card>
 
-      {/* Mini volume chart */}
       <Card className="rounded-2xl border-none p-4 shadow-card">
         <h2 className="mb-2 font-display text-base font-bold">Nombre de ventes</h2>
         <ResponsiveContainer width="100%" height={120}>
-          <BarChart data={data} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
+          <BarChart data={chart} margin={{ left: 0, right: 0, top: 6, bottom: 0 }}>
             <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} stroke="var(--color-muted-foreground)" />
             <Tooltip
               cursor={{ fill: "var(--color-accent)" }}
@@ -125,7 +146,6 @@ function Dashboard() {
         </ResponsiveContainer>
       </Card>
 
-      {/* Stock alerts */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-display text-base font-bold">
@@ -135,48 +155,46 @@ function Dashboard() {
             Voir tout
           </Link>
         </div>
-        <div className="space-y-2">
-          {lowStock.map((p) => (
-            <Card key={p.id} className="flex items-center gap-3 rounded-2xl border-none p-3 shadow-soft">
-              <img src={p.image} alt={p.name} className="h-12 w-12 rounded-xl object-cover" />
-              <div className="flex-1">
-                <p className="text-sm font-semibold">{p.name}</p>
-                <p className="text-xs text-muted-foreground">SKU {p.sku}</p>
-              </div>
-              <Badge variant="destructive" className="rounded-full">
-                {p.quantity} restants
-              </Badge>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      {/* AI recommendations */}
-      <section className="space-y-3">
-        <h2 className="flex items-center gap-2 font-display text-base font-bold">
-          <Sparkles className="h-4 w-4 text-gold" /> Recommandations IA
-        </h2>
-        <div className="space-y-2">
-          {aiRecommendations.map((r) => {
-            const Icon = recIcon[r.type];
-            return (
-              <Card key={r.id} className="rounded-2xl border-none bg-gradient-to-br from-card to-secondary/40 p-4 shadow-soft">
-                <div className="flex items-start gap-3">
-                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-brand text-primary-foreground">
-                    <Icon className="h-4.5 w-4.5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold">{r.title}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{r.body}</p>
-                  </div>
+        {pL ? (
+          <Skeleton className="h-16 rounded-2xl" />
+        ) : lowStock.length === 0 ? (
+          <Card className="rounded-2xl border-none p-4 text-sm text-muted-foreground shadow-soft">
+            Aucune alerte — tous vos stocks sont sains. 🎉
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {lowStock.map((p) => (
+              <Card key={p.id} className="flex items-center gap-3 rounded-2xl border-none p-3 shadow-soft">
+                {p.image_url ? (
+                  <img src={p.image_url} alt={p.name} className="h-12 w-12 rounded-xl object-cover" />
+                ) : (
+                  <div className="grid h-12 w-12 place-items-center rounded-xl bg-secondary"><Package className="h-5 w-5 text-muted-foreground" /></div>
+                )}
+                <div className="flex-1">
+                  <p className="text-sm font-semibold">{p.name}</p>
+                  <p className="text-xs text-muted-foreground">SKU {p.sku ?? "—"}</p>
                 </div>
+                <Badge variant="destructive" className="rounded-full">{p.quantity} restants</Badge>
               </Card>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* Quick actions */}
+      <Card className="rounded-2xl border-none bg-gradient-to-br from-card to-secondary/40 p-4 shadow-soft">
+        <div className="flex items-start gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-brand text-primary-foreground">
+            <Sparkles className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <p className="text-sm font-bold">Demandez à votre Copilote IA</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              « Quels sont mes produits les plus vendus ? » · « Ajoute 50 sacs de riz » · « Mon chiffre d'affaires ce mois »
+            </p>
+          </div>
+        </div>
+      </Card>
+
       <section className="grid grid-cols-2 gap-3">
         <Link to="/app/marketing">
           <Card className="flex h-full items-center justify-between rounded-2xl border-none bg-gradient-brand p-4 text-primary-foreground shadow-card">
