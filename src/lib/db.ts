@@ -102,6 +102,23 @@ async function uid() {
   return data.user.id;
 }
 
+const MEDIA_BUCKET = "product-media";
+const SIGNED_TTL = 60 * 60 * 24 * 365 * 5; // ~5 years
+
+/** Uploads a file to private storage and returns a long-lived signed URL. */
+export async function uploadMedia(file: File, folder: string): Promise<string> {
+  const owner = await uid();
+  const safe = file.name.replace(/[^a-zA-Z0-9.]/g, "_");
+  const path = `${owner}/${folder}/${Date.now()}-${safe}`;
+  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file);
+  if (error) throw error;
+  const { data, error: sErr } = await supabase.storage
+    .from(MEDIA_BUCKET)
+    .createSignedUrl(path, SIGNED_TTL);
+  if (sErr) throw sErr;
+  return data.signedUrl;
+}
+
 // ============ PRODUCTS ============
 export const productsApi = {
   async list(): Promise<ProductRow[]> {
