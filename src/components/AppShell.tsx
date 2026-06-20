@@ -1,11 +1,12 @@
 import { type ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, Package, Boxes, Store, Users } from "lucide-react";
+import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
+import { LayoutDashboard, Package, Boxes, Store, Users, LogOut } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SyncStatus } from "@/components/SyncStatus";
 import { AICopilot } from "@/components/AICopilot";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 
 const nav = [
