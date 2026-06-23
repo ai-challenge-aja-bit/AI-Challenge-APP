@@ -13,9 +13,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { fmtFCFA, type ProductRow } from "@/lib/db";
 import { useProducts, useOrders, useSalesHistory, useRegisterSale } from "@/hooks/use-data";
 import { useSpeechToText, speak } from "@/hooks/use-voice";
