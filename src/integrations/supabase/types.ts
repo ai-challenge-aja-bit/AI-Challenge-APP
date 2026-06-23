@@ -85,8 +85,10 @@ export type Database = {
           avatar_url: string | null
           created_at: string
           email: string | null
+          gender: string | null
           id: string
           last_order: string | null
+          location: string | null
           name: string
           orders_count: number
           owner_id: string
@@ -99,8 +101,10 @@ export type Database = {
           avatar_url?: string | null
           created_at?: string
           email?: string | null
+          gender?: string | null
           id?: string
           last_order?: string | null
+          location?: string | null
           name: string
           orders_count?: number
           owner_id: string
@@ -113,8 +117,10 @@ export type Database = {
           avatar_url?: string | null
           created_at?: string
           email?: string | null
+          gender?: string | null
           id?: string
           last_order?: string | null
+          location?: string | null
           name?: string
           orders_count?: number
           owner_id?: string
@@ -332,6 +338,7 @@ export type Database = {
           customer_name: string | null
           id: string
           owner_id: string
+          payment_method: string | null
           status: string
           total: number
           updated_at: string
@@ -343,6 +350,7 @@ export type Database = {
           customer_name?: string | null
           id?: string
           owner_id: string
+          payment_method?: string | null
           status?: string
           total?: number
           updated_at?: string
@@ -354,6 +362,7 @@ export type Database = {
           customer_name?: string | null
           id?: string
           owner_id?: string
+          payment_method?: string | null
           status?: string
           total?: number
           updated_at?: string
@@ -634,6 +643,17 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      register_sale: {
+        Args: {
+          _customer_name?: string
+          _customer_phone?: string
+          _payment_method?: string
+          _product_id: string
+          _quantity: number
+          _unit_price?: number
+        }
+        Returns: Json
       }
     }
     Enums: {

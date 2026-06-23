@@ -19,7 +19,8 @@ import {
   Sparkles,
   Megaphone,
   ArrowRight,
-  Store,
+  LineChart,
+  Lightbulb,
 } from "lucide-react";
 import { StatCard } from "@/components/StatCard";
 import { Card } from "@/components/ui/card";
@@ -28,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { fmtFCFA } from "@/lib/db";
 import { useProducts, useCustomers, useOrders, useRecentSales } from "@/hooks/use-data";
+import { analyzeProducts, inventoryAlerts, buildBI, type SaleLite } from "@/lib/analytics";
 import { useAuth } from "@/hooks/use-auth";
 
 export const Route = createFileRoute("/app/dashboard")({
@@ -74,8 +76,16 @@ function Dashboard() {
   const { data: sales = [] } = useRecentSales(180);
 
   const chart = useMemo(() => bucketSales(sales, ranges[range]), [sales, range]);
-  const totalRevenue = sales.reduce((a, s) => a + Number(s.amount), 0);
   const lowStock = products.filter((p) => p.quantity <= p.low_stock_threshold);
+
+  // Daily AI recommendations combining inventory alerts + business insights.
+  const recommendations = useMemo(() => {
+    const insights = analyzeProducts(products, sales as SaleLite[]);
+    const alerts = inventoryAlerts(insights).map((a) => a.message);
+    const bi = buildBI(insights, sales as SaleLite[], customers);
+    return [...alerts, ...bi.insights].slice(0, 4);
+  }, [products, sales, customers]);
+
 
   const greetingName =
     (user?.user_metadata?.full_name as string | undefined) ?? user?.email?.split("@")[0] ?? "";
@@ -181,23 +191,49 @@ function Dashboard() {
         )}
       </section>
 
-      <Card className="rounded-2xl border-none bg-gradient-to-br from-card to-secondary/40 p-4 shadow-soft">
-        <div className="flex items-start gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-brand text-primary-foreground">
-            <Sparkles className="h-4.5 w-4.5" />
-          </div>
-          <div>
-            <p className="text-sm font-bold">Demandez à votre Copilote IA</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              « Quels sont mes produits les plus vendus ? » · « Ajoute 50 sacs de riz » · « Mon chiffre d'affaires ce mois »
-            </p>
-          </div>
+      {/* Daily AI recommendations */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 font-display text-base font-bold">
+            <Lightbulb className="h-4 w-4 text-gold" /> Recommandations du jour
+          </h2>
+          <Link to="/app/insights" className="text-xs font-semibold text-primary">Analyses</Link>
         </div>
-      </Card>
+        <Card className="rounded-2xl border-none bg-gradient-to-br from-card to-secondary/40 p-4 shadow-soft">
+          {recommendations.length === 0 ? (
+            <div className="flex items-start gap-3">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-brand text-primary-foreground">
+                <Sparkles className="h-4.5 w-4.5" />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                <span className="font-bold text-foreground">Copilote IA :</span> Enregistrez vos ventes pour recevoir des recommandations quotidiennes. Essayez « J'ai vendu 5 sacs de riz ».
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {recommendations.map((r, i) => (
+                <li key={i} className="flex items-start gap-2 text-sm">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> {r}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </section>
 
       <section className="grid grid-cols-2 gap-3">
-        <Link to="/app/marketing">
+        <Link to="/app/insights">
           <Card className="flex h-full items-center justify-between rounded-2xl border-none bg-gradient-brand p-4 text-primary-foreground shadow-card">
+            <div>
+              <LineChart className="mb-2 h-5 w-5" />
+              <p className="text-sm font-bold">Analyses IA</p>
+              <p className="text-xs opacity-80">Intelligence d'affaires</p>
+            </div>
+            <ArrowRight className="h-4 w-4" />
+          </Card>
+        </Link>
+        <Link to="/app/marketing">
+          <Card className="flex h-full items-center justify-between rounded-2xl border-none bg-gradient-gold p-4 text-gold-foreground shadow-gold">
             <div>
               <Megaphone className="mb-2 h-5 w-5" />
               <p className="text-sm font-bold">Marketing IA</p>
@@ -206,17 +242,8 @@ function Dashboard() {
             <ArrowRight className="h-4 w-4" />
           </Card>
         </Link>
-        <Link to="/app/marketplace">
-          <Card className="flex h-full items-center justify-between rounded-2xl border-none bg-gradient-gold p-4 text-gold-foreground shadow-gold">
-            <div>
-              <Store className="mb-2 h-5 w-5" />
-              <p className="text-sm font-bold">Mon marché</p>
-              <p className="text-xs opacity-80">Vue client</p>
-            </div>
-            <ArrowRight className="h-4 w-4" />
-          </Card>
-        </Link>
       </section>
+
     </div>
   );
 }

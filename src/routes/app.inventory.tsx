@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -7,12 +7,15 @@ import {
   Snowflake,
   Layers,
   Package,
+  HeartPulse,
+  Gauge,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -29,8 +32,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { fmtFCFA, type ProductRow } from "@/lib/db";
-import { useProducts, useInventoryTx, useStockMove } from "@/hooks/use-data";
+import { fmtFCFA } from "@/lib/db";
+import { useProducts, useInventoryTx, useStockMove, useSalesHistory } from "@/hooks/use-data";
+import { analyzeProducts, inventoryAlerts, inventoryHealthScore, type SaleLite } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/app/inventory")({
@@ -38,15 +42,16 @@ export const Route = createFileRoute("/app/inventory")({
   component: InventoryPage,
 });
 
-function statusOf(p: ProductRow) {
-  if (p.quantity <= p.low_stock_threshold) return "low" as const;
-  if (p.quantity > p.low_stock_threshold * 8) return "over" as const;
-  return "ok" as const;
-}
+const alertStyles = {
+  critical: "bg-destructive/15 text-destructive",
+  warning: "bg-gold/20 text-gold-foreground",
+  info: "bg-secondary text-muted-foreground",
+} as const;
 
 function InventoryPage() {
   const { data: products = [], isLoading } = useProducts();
   const { data: history = [] } = useInventoryTx();
+  const { data: sales = [] } = useSalesHistory(180);
   const move = useStockMove();
 
   const [dialog, setDialog] = useState<null | "in" | "out">(null);
@@ -54,9 +59,13 @@ function InventoryPage() {
   const [qty, setQty] = useState("");
   const [reason, setReason] = useState("");
 
-  const low = products.filter((p) => statusOf(p) === "low");
-  const over = products.filter((p) => statusOf(p) === "over");
-  const dead = products.filter((p) => p.quantity > p.low_stock_threshold * 12);
+  const insights = useMemo(() => analyzeProducts(products, sales as SaleLite[]), [products, sales]);
+  const alerts = useMemo(() => inventoryAlerts(insights), [insights]);
+  const health = useMemo(() => inventoryHealthScore(insights), [insights]);
+
+  const critical = alerts.filter((a) => a.level === "critical").length;
+  const dead = insights.filter((i) => i.classification === "dead_stock" && i.product.quantity > 0).length;
+  const over = insights.filter((i) => i.product.quantity > i.product.low_stock_threshold * 8 && i.velocity < 0.2).length;
 
   const productName = (id: string) => products.find((p) => p.id === id)?.name ?? "Produit";
 
@@ -77,7 +86,7 @@ function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="font-display text-2xl font-extrabold">Gestion de stock</h1>
+      <h1 className="font-display text-2xl font-extrabold">Gestion de stock IA</h1>
 
       <div className="grid grid-cols-2 gap-3">
         <Button className="h-14 rounded-2xl bg-gradient-brand text-base" onClick={() => setDialog("in")}>
@@ -88,15 +97,45 @@ function InventoryPage() {
         </Button>
       </div>
 
+      {/* Health score */}
+      <Card className="rounded-2xl border-none p-4 shadow-card">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="flex items-center gap-2 font-display text-base font-bold">
+            <HeartPulse className="h-4 w-4 text-primary" /> Santé du stock
+          </p>
+          <span className={cn("font-display text-xl font-extrabold", health >= 70 ? "text-primary" : health >= 40 ? "text-gold" : "text-destructive")}>
+            {health}/100
+          </span>
+        </div>
+        <Progress value={health} className="h-2.5" />
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <AIStat icon={TriangleAlert} label="Critique" value={critical} tone="destructive" />
+          <AIStat icon={Snowflake} label="Dormant" value={dead} tone="muted" />
+          <AIStat icon={Layers} label="Surstock" value={over} tone="gold" />
+        </div>
+      </Card>
+
+      {/* Daily AI alerts */}
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 font-display text-base font-bold">
-          <TriangleAlert className="h-4 w-4 text-gold" /> Détection IA
+          <TriangleAlert className="h-4 w-4 text-gold" /> Recommandations du jour
         </h2>
-        <div className="grid grid-cols-3 gap-2">
-          <AIStat icon={TriangleAlert} label="Faible" value={low.length} tone="destructive" />
-          <AIStat icon={Snowflake} label="Dormant" value={dead.length} tone="muted" />
-          <AIStat icon={Layers} label="Surstock" value={over.length} tone="gold" />
-        </div>
+        {alerts.length === 0 ? (
+          <Card className="rounded-2xl border-none p-4 text-sm text-muted-foreground shadow-soft">
+            Aucun problème détecté — vos stocks sont sains. 🎉
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {alerts.slice(0, 8).map((a, idx) => (
+              <Card key={idx} className="flex items-center gap-3 rounded-2xl border-none p-3 shadow-soft">
+                <Badge className={cn("rounded-full border-none text-[10px]", alertStyles[a.level])}>
+                  {a.level === "critical" ? "Urgent" : a.level === "warning" ? "Attention" : "Info"}
+                </Badge>
+                <p className="flex-1 text-sm">{a.message}</p>
+              </Card>
+            ))}
+          </div>
+        )}
       </section>
 
       <Tabs defaultValue="overview">
@@ -108,11 +147,12 @@ function InventoryPage() {
         <TabsContent value="overview" className="mt-3 space-y-2">
           {isLoading ? (
             Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-2xl" />)
-          ) : products.length === 0 ? (
+          ) : insights.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">Aucun produit en stock.</p>
           ) : (
-            products.map((p) => {
-              const s = statusOf(p);
+            insights.map((i) => {
+              const p = i.product;
+              const low = p.quantity <= p.low_stock_threshold;
               return (
                 <Card key={p.id} className="flex items-center gap-3 rounded-2xl border-none p-3 shadow-soft">
                   {p.image_url ? (
@@ -122,17 +162,21 @@ function InventoryPage() {
                   )}
                   <div className="flex-1">
                     <p className="text-sm font-semibold">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">Valeur: {fmtFCFA(p.quantity * p.cost_price)}</p>
+                    <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Gauge className="h-3 w-3" />
+                      {i.velocity > 0 ? `${i.velocity.toFixed(1)}/j` : "0/j"}
+                      {i.daysOfStock != null && ` · ~${i.daysOfStock}j restants`}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="font-display text-base font-extrabold">{p.quantity}</p>
                     <Badge
                       className={cn(
                         "rounded-full border-none text-[10px]",
-                        s === "low" ? "bg-destructive/15 text-destructive" : s === "over" ? "bg-gold/20 text-gold-foreground" : "bg-primary/15 text-primary",
+                        p.quantity === 0 ? "bg-destructive/15 text-destructive" : low ? "bg-gold/20 text-gold-foreground" : "bg-primary/15 text-primary",
                       )}
                     >
-                      {s === "low" ? "Faible" : s === "over" ? "Surstock" : "OK"}
+                      {p.quantity === 0 ? "Rupture" : low ? "Faible" : "OK"}
                     </Badge>
                   </div>
                 </Card>
@@ -222,7 +266,7 @@ function AIStat({
   tone: "destructive" | "muted" | "gold";
 }) {
   return (
-    <Card className="flex flex-col items-center gap-1 rounded-2xl border-none p-3 shadow-soft">
+    <Card className="flex flex-col items-center gap-1 rounded-2xl border-none bg-secondary/40 p-3 shadow-none">
       <Icon className={cn("h-5 w-5", tone === "destructive" ? "text-destructive" : tone === "gold" ? "text-gold" : "text-muted-foreground")} />
       <p className="font-display text-lg font-extrabold">{value}</p>
       <p className="text-[10px] text-muted-foreground">{label}</p>

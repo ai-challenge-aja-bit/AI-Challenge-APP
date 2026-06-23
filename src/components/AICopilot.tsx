@@ -14,17 +14,20 @@ interface Msg {
 }
 
 const suggestions = [
+  "J'ai vendu 5 bouteilles d'huile",
   "Ajoute 50 sacs de riz",
-  "Mes produits les plus vendus",
-  "Quels produits sont en stock faible ?",
-  "Change le prix de l'huile à 7500 FCFA",
+  "Mes clients VIP",
+  "Combien de riz me reste-t-il ?",
+  "Que dois-je réapprovisionner ?",
 ];
 
+
 export function AICopilot() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
+  const [interim, setInterim] = useState("");
   const [sending, setSending] = useState(false);
   const [voiceOut, setVoiceOut] = useState(true);
   const [messages, setMessages] = useState<Msg[]>([
@@ -40,15 +43,15 @@ export function AICopilot() {
       setInput("");
       setSending(true);
       try {
-        const history = messages.map((m) => ({ role: m.role, content: m.text }));
+        const history = messages.slice(-10).map((m) => ({ role: m.role, content: m.text }));
         const { data, error } = await supabase.functions.invoke("ai-copilot", {
-          body: { message: value, history },
+          body: { message: value, history, lang },
         });
         if (error) throw error;
         if (data?.error) throw new Error(data.error);
         const reply: string = data.reply ?? "C'est fait.";
         setMessages((m) => [...m, { role: "assistant", text: reply }]);
-        if (voiceOut) speak(reply);
+        if (voiceOut) speak(reply, lang);
         // Actions may have changed data — refresh everything.
         if (data.actions?.length) {
           qc.invalidateQueries();
@@ -61,13 +64,19 @@ export function AICopilot() {
         setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
       }
     },
-    [messages, sending, voiceOut, qc],
+    [messages, sending, voiceOut, qc, lang],
   );
 
-  const { listening, supported, start } = useSpeechToText((transcript) => {
-    setInput(transcript);
-    send(transcript);
-  });
+  const { listening, supported, start } = useSpeechToText(
+    (transcript) => {
+      setInterim("");
+      setInput(transcript);
+      send(transcript);
+    },
+    lang,
+    { onInterim: setInterim },
+  );
+
 
   useEffect(() => {
     if (open) setTimeout(() => endRef.current?.scrollIntoView(), 50);
@@ -168,7 +177,7 @@ export function AICopilot() {
                 <Mic className="h-5 w-5" />
               </button>
               <Input
-                value={listening ? "🎙️ À l'écoute…" : input}
+                value={listening ? (interim || "🎙️ À l'écoute…") : input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={t("ai.placeholder")}
                 className="rounded-full"
