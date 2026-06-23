@@ -40,6 +40,8 @@ export interface CustomerRow {
   name: string;
   phone: string | null;
   email: string | null;
+  gender: string | null;
+  location: string | null;
   segment: string;
   total_spent: number;
   orders_count: number;
@@ -56,6 +58,7 @@ export interface OrderRow {
   customer_name: string | null;
   status: string;
   channel: string;
+  payment_method: string | null;
   total: number;
   created_at: string;
   updated_at: string;
@@ -333,6 +336,15 @@ export const ordersApi = {
   },
 };
 
+export interface RegisterSaleInput {
+  product_id: string;
+  quantity: number;
+  unit_price?: number | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  payment_method?: string;
+}
+
 export const salesApi = {
   async recent(days = 30) {
     const since = new Date(Date.now() - days * 86400000).toISOString();
@@ -343,6 +355,19 @@ export const salesApi = {
       .order("created_at", { ascending: true });
     if (error) throw error;
     return data ?? [];
+  },
+  /** Registers a sale via the atomic register_sale RPC (stock, revenue, customer). */
+  async register(input: RegisterSaleInput) {
+    const { data, error } = await supabase.rpc("register_sale", {
+      _product_id: input.product_id,
+      _quantity: input.quantity,
+      _unit_price: input.unit_price ?? undefined,
+      _customer_name: input.customer_name ?? undefined,
+      _customer_phone: input.customer_phone ?? undefined,
+      _payment_method: input.payment_method ?? "cash",
+    });
+    if (error) throw error;
+    return data as { order_id: string; total: number; product: string; quantity: number };
   },
 };
 

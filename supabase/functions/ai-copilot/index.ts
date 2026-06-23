@@ -1,6 +1,6 @@
-// FÈRÈ_SÔ — AI Copilot. Understands French/English voice & text commands,
-// calls tools that read and write the user's business database (RLS-scoped),
-// and returns a spoken/visual response.
+// FÈRÈ_SÔ — AI Copilot. Understands natural commands (French, English, and
+// West-African languages) by voice or text, executes actions directly against
+// the user's database (RLS-scoped), and replies in the user's language.
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
@@ -12,15 +12,25 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+const LANG_NAMES: Record<string, string> = {
+  fr: "français", en: "English", bm: "bambara", ff: "pulaar (fulfulde)",
+  wo: "wolof", mnk: "malinké", sus: "soussou", ha: "hausa", sw: "swahili",
+};
+
 const tools = [
-  { type: "function", function: { name: "search_products", description: "Recherche des produits par nom.", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
+  { type: "function", function: { name: "search_products", description: "Recherche des produits par nom (renvoie prix, stock, catégorie).", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } } },
+  { type: "function", function: { name: "stock_of", description: "Donne le stock restant d'un produit précis.", parameters: { type: "object", properties: { product_name: { type: "string" } }, required: ["product_name"] } } },
   { type: "function", function: { name: "list_low_stock", description: "Liste les produits sous le seuil de stock faible.", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "restock_suggestions", description: "Liste les produits à réapprovisionner en priorité (rupture imminente, best-sellers à court).", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "best_sellers", description: "Liste les produits les plus vendus.", parameters: { type: "object", properties: {} } } },
-  { type: "function", function: { name: "add_stock", description: "Ajoute du stock à un produit existant.", parameters: { type: "object", properties: { product_name: { type: "string" }, quantity: { type: "number" } }, required: ["product_name", "quantity"] } } },
-  { type: "function", function: { name: "set_price", description: "Met à jour le prix de vente d'un produit (en FCFA).", parameters: { type: "object", properties: { product_name: { type: "string" }, price: { type: "number" } }, required: ["product_name", "price"] } } },
+  { type: "function", function: { name: "dead_stock", description: "Liste les produits qui ne se vendent plus (stock dormant).", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "add_stock", description: "Ajoute du stock entrant à un produit existant.", parameters: { type: "object", properties: { product_name: { type: "string" }, quantity: { type: "number" } }, required: ["product_name", "quantity"] } } },
+  { type: "function", function: { name: "set_price", description: "Met à jour le prix de vente d'un produit (FCFA).", parameters: { type: "object", properties: { product_name: { type: "string" }, price: { type: "number" } }, required: ["product_name", "price"] } } },
   { type: "function", function: { name: "add_product", description: "Crée un nouveau produit.", parameters: { type: "object", properties: { name: { type: "string" }, selling_price: { type: "number" }, quantity: { type: "number" }, category: { type: "string" } }, required: ["name"] } } },
-  { type: "function", function: { name: "create_order", description: "Crée une commande pour un produit, vérifie le stock et le décrémente.", parameters: { type: "object", properties: { product_name: { type: "string" }, quantity: { type: "number" }, customer_name: { type: "string" } }, required: ["product_name", "quantity"] } } },
+  { type: "function", function: { name: "register_sale", description: "Enregistre une vente: décrémente le stock, met à jour le revenu et le client. Utilise unit_price seulement si le commerçant précise un prix différent.", parameters: { type: "object", properties: { product_name: { type: "string" }, quantity: { type: "number" }, unit_price: { type: "number" }, customer_name: { type: "string" }, customer_phone: { type: "string" }, payment_method: { type: "string", enum: ["cash", "mobile_money", "card", "credit"] } }, required: ["product_name", "quantity"] } } },
+  { type: "function", function: { name: "list_customers", description: "Liste les clients d'une catégorie: VIP, Loyal (fidèles), New (nouveaux), Inactive (inactifs) ou all.", parameters: { type: "object", properties: { category: { type: "string", enum: ["VIP", "Loyal", "New", "Inactive", "all"] } } } } },
   { type: "function", function: { name: "revenue_summary", description: "Résume le chiffre d'affaires sur N jours (défaut 30).", parameters: { type: "object", properties: { days: { type: "number" } } } } },
+  { type: "function", function: { name: "business_insights", description: "Donne une vue d'ensemble: meilleures ventes, catégorie la plus rentable, santé du stock, clients clés.", parameters: { type: "object", properties: {} } } },
 ];
 
 Deno.serve(async (req) => {
@@ -34,27 +44,31 @@ Deno.serve(async (req) => {
     const user = userData.user;
     if (!user) return json({ error: "Non authentifié" }, 401);
 
-    const { message, history = [] } = await req.json();
+    const { message, history = [], lang = "fr" } = await req.json();
     if (!message) return json({ error: "Message requis" }, 400);
 
     await supabase.from("ai_conversations").insert({ owner_id: user.id, role: "user", content: message });
 
+    const langName = LANG_NAMES[lang] ?? "français";
     const messages: Msg[] = [
       {
         role: "system",
         content:
-          "Tu es le Copilote IA de FÈRÈ_SÔ, assistant commerce pour PME africaines. " +
-          "Tu réponds en français, de façon concise et chaleureuse. Utilise les outils pour lire et modifier la base de données du commerçant. " +
-          "Confirme toujours les actions effectuées avec des chiffres précis (FCFA). Si une information manque, demande-la.",
+          "Tu es le Copilote IA de FÈRÈ_SÔ, l'assistant commercial intelligent des PME africaines. " +
+          `L'utilisateur parle ${langName}. RÉPONDS TOUJOURS en ${langName}, de façon courte, claire et chaleureuse. ` +
+          "Tu comprends les commandes naturelles même imparfaites ou avec un accent (ex: « J'ai vendu 5 bouteilles d'huile », « Ajoute 20 sacs de riz », « Montre mes clients VIP », « Combien de riz me reste-t-il ? »). " +
+          "Agis DIRECTEMENT avec les outils — n'exige pas de confirmations multiples. Quand l'utilisateur dit avoir vendu quelque chose, appelle register_sale immédiatement. " +
+          "Si un produit n'est pas trouvé, propose le nom le plus proche. Si une quantité ou un prix manque vraiment, pose UNE seule question brève. " +
+          "Confirme chaque action avec des chiffres précis en FCFA. Sois proactif: signale les ruptures et les réapprovisionnements utiles.",
       },
-      ...history.slice(-8),
+      ...history.slice(-10),
       { role: "user", content: message },
     ];
 
     const actions: string[] = [];
     let final = "";
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
@@ -107,6 +121,8 @@ function safeParse(s: string) {
   try { return JSON.parse(s); } catch { return {}; }
 }
 
+const DAY = 86400000;
+
 async function findProduct(supabase: SupabaseClient, ownerId: string, name: string) {
   const { data } = await supabase
     .from("products")
@@ -115,6 +131,16 @@ async function findProduct(supabase: SupabaseClient, ownerId: string, name: stri
     .ilike("name", `%${name}%`)
     .limit(1);
   return data?.[0] ?? null;
+}
+
+async function salesByProduct(supabase: SupabaseClient, ownerId: string, days = 180) {
+  const since = new Date(Date.now() - days * DAY).toISOString();
+  const { data } = await supabase
+    .from("sales")
+    .select("product_id, quantity, amount, created_at, products(name)")
+    .eq("owner_id", ownerId)
+    .gte("created_at", since);
+  return data ?? [];
 }
 
 async function runTool(
@@ -129,27 +155,60 @@ async function runTool(
       const { data } = await supabase
         .from("products")
         .select("name, selling_price, quantity, category")
+        .eq("owner_id", ownerId)
         .ilike("name", `%${args.query}%`)
         .limit(10);
       return data ?? [];
     }
+    case "stock_of": {
+      const p = await findProduct(supabase, ownerId, String(args.product_name));
+      if (!p) return { error: "Produit introuvable" };
+      return { product: p.name, quantity: p.quantity, low_stock_threshold: p.low_stock_threshold };
+    }
     case "list_low_stock": {
-      const { data } = await supabase.from("products").select("name, quantity, low_stock_threshold");
+      const { data } = await supabase.from("products").select("name, quantity, low_stock_threshold").eq("owner_id", ownerId);
       return (data ?? []).filter((p) => p.quantity <= p.low_stock_threshold);
     }
+    case "restock_suggestions": {
+      const { data: products } = await supabase.from("products").select("*").eq("owner_id", ownerId);
+      const sales = await salesByProduct(supabase, ownerId, 30);
+      const sold: Record<string, number> = {};
+      for (const s of sales) sold[s.product_id ?? ""] = (sold[s.product_id ?? ""] ?? 0) + (s.quantity ?? 0);
+      const out: { name: string; quantity: number; days_left: number | null }[] = [];
+      for (const p of products ?? []) {
+        const velocity = (sold[p.id] ?? 0) / 30;
+        const daysLeft = velocity > 0 ? Math.round(p.quantity / velocity) : null;
+        if (p.quantity <= p.low_stock_threshold || (daysLeft != null && daysLeft <= 7)) {
+          out.push({ name: p.name, quantity: p.quantity, days_left: daysLeft });
+        }
+      }
+      return out.sort((a, b) => (a.days_left ?? 999) - (b.days_left ?? 999)).slice(0, 10);
+    }
     case "best_sellers": {
-      const { data } = await supabase
-        .from("sales")
-        .select("product_id, quantity, products(name)")
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const sales = await salesByProduct(supabase, ownerId, 90);
       const agg: Record<string, { name: string; qty: number }> = {};
-      for (const s of data ?? []) {
+      for (const s of sales) {
         const pname = (s as { products?: { name?: string } }).products?.name ?? "?";
         const key = s.product_id ?? pname;
         agg[key] = { name: pname, qty: (agg[key]?.qty ?? 0) + (s.quantity ?? 0) };
       }
       return Object.values(agg).sort((a, b) => b.qty - a.qty).slice(0, 5);
+    }
+    case "dead_stock": {
+      const { data: products } = await supabase.from("products").select("*").eq("owner_id", ownerId);
+      const sales = await salesByProduct(supabase, ownerId, 180);
+      const lastSale: Record<string, number> = {};
+      for (const s of sales) {
+        const t = new Date(s.created_at).getTime();
+        if (s.product_id && t > (lastSale[s.product_id] ?? 0)) lastSale[s.product_id] = t;
+      }
+      const out: { name: string; days_since: number | null; quantity: number }[] = [];
+      for (const p of products ?? []) {
+        const last = lastSale[p.id];
+        const days = last ? Math.floor((Date.now() - last) / DAY) : null;
+        if ((days == null || days >= 45) && p.quantity > 0) out.push({ name: p.name, days_since: days, quantity: p.quantity });
+      }
+      return out;
     }
     case "add_stock": {
       const p = await findProduct(supabase, ownerId, String(args.product_name));
@@ -186,30 +245,73 @@ async function runTool(
       actions.push(`Produit créé: ${data?.name}`);
       return { ok: true, product: data?.name };
     }
-    case "create_order": {
+    case "register_sale": {
       const p = await findProduct(supabase, ownerId, String(args.product_name));
       if (!p) return { error: "Produit introuvable" };
-      const qty = Number(args.quantity);
-      if (p.quantity < qty) return { error: `Stock insuffisant (${p.quantity} disponibles)` };
-      const total = p.selling_price * qty;
-      const { data: order } = await supabase
-        .from("orders")
-        .insert({ owner_id: ownerId, customer_name: args.customer_name ?? null, channel: "ai", status: "confirmed", total })
-        .select()
-        .single();
-      await supabase.from("order_items").insert({ order_id: order.id, owner_id: ownerId, product_id: p.id, name: p.name, quantity: qty, unit_price: p.selling_price, subtotal: total });
-      await supabase.from("sales").insert({ owner_id: ownerId, order_id: order.id, product_id: p.id, quantity: qty, amount: total });
-      await supabase.from("inventory_transactions").insert({ owner_id: ownerId, product_id: p.id, type: "sale", quantity_change: -Math.abs(qty), reason: `Commande IA` });
-      actions.push(`Commande: ${qty} × ${p.name} = ${total} FCFA`);
-      return { ok: true, order_id: order.id, total };
+      const { data, error } = await supabase.rpc("register_sale", {
+        _product_id: p.id,
+        _quantity: Number(args.quantity),
+        _unit_price: args.unit_price != null ? Number(args.unit_price) : undefined,
+        _customer_name: args.customer_name ? String(args.customer_name) : undefined,
+        _customer_phone: args.customer_phone ? String(args.customer_phone) : undefined,
+        _payment_method: args.payment_method ? String(args.payment_method) : "cash",
+      });
+      if (error) return { error: error.message };
+      const r = data as { total: number; quantity: number; product: string };
+      actions.push(`Vente: ${r.quantity} × ${r.product} = ${r.total} FCFA`);
+      return { ok: true, ...r };
+    }
+    case "list_customers": {
+      const cat = String(args.category ?? "all");
+      const { data } = await supabase.from("customers").select("*").eq("owner_id", ownerId).order("total_spent", { ascending: false });
+      const all = data ?? [];
+      const spends = all.map((c) => Number(c.total_spent)).filter((s) => s > 0).sort((a, b) => b - a);
+      const vipT = spends.length ? Math.max(100000, spends[Math.max(0, Math.ceil(spends.length * 0.2) - 1)]) : 100000;
+      const now = Date.now();
+      const filtered = all.filter((c) => {
+        if (cat === "all") return true;
+        const created = new Date(c.created_at).getTime();
+        const last = c.last_order ? new Date(c.last_order).getTime() : null;
+        if (cat === "VIP") return Number(c.total_spent) >= vipT && Number(c.total_spent) > 0;
+        if (cat === "Loyal") return c.orders_count >= 4;
+        if (cat === "New") return created >= now - 30 * DAY;
+        if (cat === "Inactive") return (last != null && last < now - 60 * DAY) || (last == null && created < now - 60 * DAY);
+        return true;
+      });
+      return filtered.slice(0, 15).map((c) => ({ name: c.name, phone: c.phone, total_spent: c.total_spent, orders: c.orders_count }));
     }
     case "revenue_summary": {
       const days = Number(args.days ?? 30);
-      const since = new Date(Date.now() - days * 86400000).toISOString();
-      const { data } = await supabase.from("sales").select("amount, quantity").gte("created_at", since);
+      const since = new Date(Date.now() - days * DAY).toISOString();
+      const { data } = await supabase.from("sales").select("amount, quantity").eq("owner_id", ownerId).gte("created_at", since);
       const revenue = (data ?? []).reduce((s, r) => s + Number(r.amount), 0);
-      const count = (data ?? []).length;
-      return { days, revenue, sales_count: count };
+      return { days, revenue, sales_count: (data ?? []).length };
+    }
+    case "business_insights": {
+      const { data: products } = await supabase.from("products").select("*").eq("owner_id", ownerId);
+      const sales = await salesByProduct(supabase, ownerId, 180);
+      const revByCat: Record<string, number> = {};
+      const unitsByProduct: Record<string, { name: string; qty: number }> = {};
+      let total = 0;
+      const prodById = new Map((products ?? []).map((p) => [p.id, p]));
+      for (const s of sales) {
+        total += Number(s.amount);
+        const p = s.product_id ? prodById.get(s.product_id) : null;
+        const cat = p?.category ?? "Autres";
+        revByCat[cat] = (revByCat[cat] ?? 0) + Number(s.amount);
+        const pname = (s as { products?: { name?: string } }).products?.name ?? "?";
+        const key = s.product_id ?? pname;
+        unitsByProduct[key] = { name: pname, qty: (unitsByProduct[key]?.qty ?? 0) + (s.quantity ?? 0) };
+      }
+      const topCat = Object.entries(revByCat).sort((a, b) => b[1] - a[1])[0];
+      const lowStock = (products ?? []).filter((p) => p.quantity <= p.low_stock_threshold).length;
+      return {
+        total_revenue: total,
+        top_category: topCat ? { category: topCat[0], pct: total ? Math.round((topCat[1] / total) * 100) : 0 } : null,
+        best_sellers: Object.values(unitsByProduct).sort((a, b) => b.qty - a.qty).slice(0, 3),
+        low_stock_count: lowStock,
+        product_count: products?.length ?? 0,
+      };
     }
     default:
       return { error: "Outil inconnu" };

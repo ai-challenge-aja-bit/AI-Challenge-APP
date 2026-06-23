@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
-import { LayoutDashboard, Package, Boxes, Store, Users, LogOut } from "lucide-react";
+import { LayoutDashboard, Package, Boxes, ShoppingCart, Users, LogOut } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { SyncStatus } from "@/components/SyncStatus";
@@ -11,9 +11,9 @@ import { cn } from "@/lib/utils";
 
 const nav = [
   { to: "/app/dashboard", icon: LayoutDashboard, key: "dashboard" },
+  { to: "/app/sales", icon: ShoppingCart, key: "sales" },
   { to: "/app/products", icon: Package, key: "products" },
   { to: "/app/inventory", icon: Boxes, key: "inventory" },
-  { to: "/app/marketplace", icon: Store, key: "marketplace" },
   { to: "/app/customers", icon: Users, key: "customers" },
 ] as const;
 

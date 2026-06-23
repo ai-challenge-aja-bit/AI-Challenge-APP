@@ -203,6 +203,25 @@ export function useCreateOrder() {
 export const useRecentSales = (days = 30) =>
   useQuery({ queryKey: ["dashboard", "sales", days], queryFn: () => salesApi.recent(days) });
 
+/** Longer window used for analytics & business intelligence. */
+export const useSalesHistory = (days = 180) =>
+  useQuery({ queryKey: ["dashboard", "sales", days], queryFn: () => salesApi.recent(days) });
+
+export function useRegisterSale() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: salesApi.register,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["customers"] });
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (e: Error) => toast.error("Échec de la vente", { description: e.message }),
+  });
+}
+
 // ---------- VIDEOS ----------
 export const useVideos = (productId?: string) =>
   useQuery({
