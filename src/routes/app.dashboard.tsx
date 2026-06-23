@@ -76,7 +76,6 @@ function Dashboard() {
   const { data: sales = [] } = useRecentSales(180);
 
   const chart = useMemo(() => bucketSales(sales, ranges[range]), [sales, range]);
-  const totalRevenue = sales.reduce((a, s) => a + Number(s.amount), 0);
   const lowStock = products.filter((p) => p.quantity <= p.low_stock_threshold);
 
   // Daily AI recommendations combining inventory alerts + business insights.
