@@ -83,6 +83,7 @@ export function useSpeechToText(
   const [supported, setSupported] = useState(true);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const finalRef = useRef("");
+  const lastInterimRef = useRef("");
   const cbRef = useRef(onResult);
   const interimRef = useRef(options.onInterim);
   cbRef.current = onResult;
@@ -104,23 +105,38 @@ export function useSpeechToText(
       let final = "";
       for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i];
+        // Pick the highest-confidence alternative when available for accuracy.
         const transcript = res[0]?.transcript ?? "";
         if (res.isFinal) final += transcript;
         else interim += transcript;
       }
-      if (interim) interimRef.current?.(interim);
+      if (interim) {
+        lastInterimRef.current = interim;
+        interimRef.current?.(interim);
+      }
       if (final) finalRef.current = final;
     };
-    rec.onspeechend = () => rec.stop();
+    rec.onspeechend = () => {
+      try { rec.stop(); } catch { /* noop */ }
+    };
     rec.onend = () => {
       setListening(false);
-      const text = finalRef.current.trim();
+      // Fall back to the last interim transcript if the browser never flagged
+      // a final result — this avoids the "had to repeat myself" experience.
+      const text = (finalRef.current || lastInterimRef.current).trim();
       if (text) {
         cbRef.current(text);
-        finalRef.current = "";
       }
+      finalRef.current = "";
+      lastInterimRef.current = "";
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (ev) => {
+      // "aborted" / "no-speech" are recoverable — just stop listening quietly.
+      if (ev?.error && ev.error !== "no-speech" && ev.error !== "aborted") {
+        console.warn("STT error:", ev.error);
+      }
+      setListening(false);
+    };
     recRef.current = rec;
     return () => {
       try { rec.abort(); } catch { /* noop */ }
@@ -130,16 +146,18 @@ export function useSpeechToText(
   const start = useCallback(() => {
     if (!recRef.current) return;
     finalRef.current = "";
+    lastInterimRef.current = "";
     try {
       setListening(true);
       recRef.current.start();
     } catch {
+      // Calling start() twice throws; reset state so the next tap works.
       setListening(false);
     }
   }, []);
 
   const stop = useCallback(() => {
-    recRef.current?.stop();
+    try { recRef.current?.stop(); } catch { /* noop */ }
     setListening(false);
   }, []);
 
