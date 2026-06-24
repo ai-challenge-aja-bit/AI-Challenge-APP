@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtFCFA, type ProductRow } from "@/lib/db";
 import { useProducts, useOrders, useSalesHistory, useRegisterSale } from "@/hooks/use-data";
 import { useSpeechToText, speak } from "@/hooks/use-voice";
@@ -20,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { SalesCenter } from "@/components/SalesCenter";
 
 export const Route = createFileRoute("/app/sales")({
   head: () => ({ meta: [{ title: "Ventes — FÈRÈ_SÔ" }] }),
