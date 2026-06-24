@@ -241,8 +241,15 @@ function SalesPage() {
           </div>
         </section>
       )}
+        </TabsContent>
+
+        <TabsContent value="center" className="mt-4">
+          <SalesCenter />
+        </TabsContent>
+      </Tabs>
 
       {/* Sale dialog */}
+
       <Dialog open={!!active} onOpenChange={(o) => !o && setActive(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl">
           <DialogHeader><DialogTitle className="font-display">Vendre {active?.name}</DialogTitle></DialogHeader>
