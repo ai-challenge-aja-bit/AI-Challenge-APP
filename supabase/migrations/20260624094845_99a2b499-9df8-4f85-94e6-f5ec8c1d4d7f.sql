@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.refresh_product_classifications() FROM PUBLIC, anon, authenticated;

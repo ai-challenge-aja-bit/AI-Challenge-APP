@@ -91,9 +91,11 @@ export type Database = {
           location: string | null
           name: string
           orders_count: number
+          origin: string
           owner_id: string
           phone: string | null
           segment: string
+          synced_at: string | null
           total_spent: number
           updated_at: string
         }
@@ -107,9 +109,11 @@ export type Database = {
           location?: string | null
           name: string
           orders_count?: number
+          origin?: string
           owner_id: string
           phone?: string | null
           segment?: string
+          synced_at?: string | null
           total_spent?: number
           updated_at?: string
         }
@@ -123,9 +127,11 @@ export type Database = {
           location?: string | null
           name?: string
           orders_count?: number
+          origin?: string
           owner_id?: string
           phone?: string | null
           segment?: string
+          synced_at?: string | null
           total_spent?: number
           updated_at?: string
         }
@@ -133,37 +139,55 @@ export type Database = {
       }
       generated_videos: {
         Row: {
+          captions: Json | null
           created_at: string
           id: string
           owner_id: string
           product_id: string | null
+          promo_messages: Json | null
           prompt: string | null
+          scenes: Json | null
+          script: string | null
           status: string
+          strategy: string | null
           thumbnail_url: string | null
           title: string | null
           video_url: string | null
+          voiceover_text: string | null
         }
         Insert: {
+          captions?: Json | null
           created_at?: string
           id?: string
           owner_id: string
           product_id?: string | null
+          promo_messages?: Json | null
           prompt?: string | null
+          scenes?: Json | null
+          script?: string | null
           status?: string
+          strategy?: string | null
           thumbnail_url?: string | null
           title?: string | null
           video_url?: string | null
+          voiceover_text?: string | null
         }
         Update: {
+          captions?: Json | null
           created_at?: string
           id?: string
           owner_id?: string
           product_id?: string | null
+          promo_messages?: Json | null
           prompt?: string | null
+          scenes?: Json | null
+          script?: string | null
           status?: string
+          strategy?: string | null
           thumbnail_url?: string | null
           title?: string | null
           video_url?: string | null
+          voiceover_text?: string | null
         }
         Relationships: [
           {
@@ -184,6 +208,7 @@ export type Database = {
           product_id: string
           quantity_change: number
           reason: string | null
+          source: string
           type: string
         }
         Insert: {
@@ -194,6 +219,7 @@ export type Database = {
           product_id: string
           quantity_change: number
           reason?: string | null
+          source?: string
           type?: string
         }
         Update: {
@@ -204,6 +230,7 @@ export type Database = {
           product_id?: string
           quantity_change?: number
           reason?: string | null
+          source?: string
           type?: string
         }
         Relationships: [
@@ -339,7 +366,9 @@ export type Database = {
           id: string
           owner_id: string
           payment_method: string | null
+          source: string
           status: string
+          synced_at: string | null
           total: number
           updated_at: string
         }
@@ -351,7 +380,9 @@ export type Database = {
           id?: string
           owner_id: string
           payment_method?: string | null
+          source?: string
           status?: string
+          synced_at?: string | null
           total?: number
           updated_at?: string
         }
@@ -363,7 +394,9 @@ export type Database = {
           id?: string
           owner_id?: string
           payment_method?: string | null
+          source?: string
           status?: string
+          synced_at?: string | null
           total?: number
           updated_at?: string
         }
@@ -412,6 +445,7 @@ export type Database = {
           barcode: string | null
           best_seller: boolean
           category: string | null
+          classification: string | null
           cost_price: number
           created_at: string
           description: string | null
@@ -420,11 +454,13 @@ export type Database = {
           low_stock_threshold: number
           name: string
           new_arrival: boolean
+          origin: string
           owner_id: string
           promo: number | null
           quantity: number
           selling_price: number
           sku: string | null
+          synced_at: string | null
           thumbnail_url: string | null
           updated_at: string
           video_url: string | null
@@ -433,6 +469,7 @@ export type Database = {
           barcode?: string | null
           best_seller?: boolean
           category?: string | null
+          classification?: string | null
           cost_price?: number
           created_at?: string
           description?: string | null
@@ -441,11 +478,13 @@ export type Database = {
           low_stock_threshold?: number
           name: string
           new_arrival?: boolean
+          origin?: string
           owner_id: string
           promo?: number | null
           quantity?: number
           selling_price?: number
           sku?: string | null
+          synced_at?: string | null
           thumbnail_url?: string | null
           updated_at?: string
           video_url?: string | null
@@ -454,6 +493,7 @@ export type Database = {
           barcode?: string | null
           best_seller?: boolean
           category?: string | null
+          classification?: string | null
           cost_price?: number
           created_at?: string
           description?: string | null
@@ -462,11 +502,13 @@ export type Database = {
           low_stock_threshold?: number
           name?: string
           new_arrival?: boolean
+          origin?: string
           owner_id?: string
           promo?: number | null
           quantity?: number
           selling_price?: number
           sku?: string | null
+          synced_at?: string | null
           thumbnail_url?: string | null
           updated_at?: string
           video_url?: string | null
@@ -512,6 +554,8 @@ export type Database = {
           owner_id: string
           product_id: string | null
           quantity: number
+          source: string
+          synced_at: string | null
         }
         Insert: {
           amount?: number
@@ -521,6 +565,8 @@ export type Database = {
           owner_id: string
           product_id?: string | null
           quantity?: number
+          source?: string
+          synced_at?: string | null
         }
         Update: {
           amount?: number
@@ -530,6 +576,8 @@ export type Database = {
           owner_id?: string
           product_id?: string | null
           quantity?: number
+          source?: string
+          synced_at?: string | null
         }
         Relationships: [
           {
@@ -644,17 +692,31 @@ export type Database = {
         }
         Returns: boolean
       }
-      register_sale: {
-        Args: {
-          _customer_name?: string
-          _customer_phone?: string
-          _payment_method?: string
-          _product_id: string
-          _quantity: number
-          _unit_price?: number
-        }
-        Returns: Json
-      }
+      refresh_product_classifications: { Args: never; Returns: undefined }
+      register_sale:
+        | {
+            Args: {
+              _customer_name?: string
+              _customer_phone?: string
+              _payment_method?: string
+              _product_id: string
+              _quantity: number
+              _unit_price?: number
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              _customer_name?: string
+              _customer_phone?: string
+              _payment_method?: string
+              _product_id: string
+              _quantity: number
+              _source?: string
+              _unit_price?: number
+            }
+            Returns: Json
+          }
     }
     Enums: {
       app_role: "admin" | "user"

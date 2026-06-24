@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
+
 import { DialogFooter } from "@/components/ui/dialog";
 import { uploadMedia, type ProductRow } from "@/lib/db";
 import { useCreateProduct, useUpdateProduct } from "@/hooks/use-data";
@@ -31,8 +31,6 @@ export function ProductForm({ product, onDone }: Props) {
     quantity: product?.quantity ?? 0,
     low_stock_threshold: product?.low_stock_threshold ?? 5,
     image_url: product?.image_url ?? "",
-    best_seller: product?.best_seller ?? false,
-    new_arrival: product?.new_arrival ?? false,
     promo: product?.promo ?? null as number | null,
   });
   const [uploading, setUploading] = useState(false);
@@ -127,13 +125,11 @@ export function ProductForm({ product, onDone }: Props) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between rounded-xl bg-secondary px-3 py-2">
-        <span className="text-xs font-semibold">Meilleure vente</span>
-        <Switch checked={form.best_seller} onCheckedChange={(v) => set("best_seller", v)} />
-      </div>
-      <div className="flex items-center justify-between rounded-xl bg-secondary px-3 py-2">
-        <span className="text-xs font-semibold">Nouveauté</span>
-        <Switch checked={form.new_arrival} onCheckedChange={(v) => set("new_arrival", v)} />
+      <div className="flex items-start gap-2 rounded-xl bg-secondary px-3 py-2.5 text-[11px] text-muted-foreground">
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <span>
+          Les labels <b className="text-foreground">🏆 Meilleure vente</b> et <b className="text-foreground">✨ Nouveauté</b> sont gérés automatiquement par l'IA selon vos ventes. Aucune action manuelle requise.
+        </span>
       </div>
 
       {!editing && (
@@ -142,6 +138,7 @@ export function ProductForm({ product, onDone }: Props) {
           Générez une vidéo promo IA après l'enregistrement.
         </div>
       )}
+
 
       <DialogFooter>
         <Button type="submit" disabled={busy || uploading} className="w-full rounded-full">

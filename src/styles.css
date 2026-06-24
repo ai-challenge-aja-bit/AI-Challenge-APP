@@ -223,9 +223,15 @@
   50% { transform: translateY(-8px); }
 }
 
+@keyframes kenburns {
+  0% { transform: scale(1) translate(0, 0); }
+  100% { transform: scale(1.12) translate(-1.5%, -1.5%); }
+}
+
 .animate-fade-up { animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .animate-logo-pop { animation: logo-pop 1s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .animate-spin-ring { animation: spin-ring 8s linear infinite; }
 .animate-mic-pulse { animation: mic-pulse 2s ease-in-out infinite; }
 .animate-arrow-rise { animation: arrow-rise 1s cubic-bezier(0.22, 1, 0.36, 1) 0.4s both; }
 .animate-float-y { animation: float-y 4s ease-in-out infinite; }
+.animate-kenburns { animation: kenburns 5s ease-out both; }

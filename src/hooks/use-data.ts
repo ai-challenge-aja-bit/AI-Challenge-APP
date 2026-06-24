@@ -207,6 +207,10 @@ export const useRecentSales = (days = 30) =>
 export const useSalesHistory = (days = 180) =>
   useQuery({ queryKey: ["dashboard", "sales", days], queryFn: () => salesApi.recent(days) });
 
+/** Unified sales ledger (mobile + web) for the sales center. */
+export const useSalesLedger = (days = 90) =>
+  useQuery({ queryKey: ["sales", "ledger", days], queryFn: () => salesApi.ledger(days) });
+
 export function useRegisterSale() {
   const qc = useQueryClient();
   return useMutation({
@@ -217,6 +221,7 @@ export function useRegisterSale() {
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      qc.invalidateQueries({ queryKey: ["sales"] });
     },
     onError: (e: Error) => toast.error("Échec de la vente", { description: e.message }),
   });

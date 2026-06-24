@@ -64,6 +64,12 @@ export function speak(text: string, lang: LangCode = "fr") {
   window.speechSynthesis.speak(u);
 }
 
+/** Stops any ongoing text-to-speech playback. */
+export function stopSpeaking() {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+}
+
 interface STTOptions {
   /** Called as the user speaks, for live feedback. */
   onInterim?: (text: string) => void;

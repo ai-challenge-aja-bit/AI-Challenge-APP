@@ -19,6 +19,8 @@ export interface ProductRow {
   best_seller: boolean;
   new_arrival: boolean;
   promo: number | null;
+  classification: string | null;
+  origin: string;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +61,7 @@ export interface OrderRow {
   status: string;
   channel: string;
   payment_method: string | null;
+  source: string;
   total: number;
   created_at: string;
   updated_at: string;
@@ -75,12 +78,30 @@ export interface InventoryTxRow {
   created_at: string;
 }
 
+export interface SceneRow {
+  caption: string;
+  image_prompt?: string;
+  image_url: string | null;
+  duration: number;
+}
+
+export interface PromoMessage {
+  channel: string;
+  text: string;
+}
+
 export interface GeneratedVideoRow {
   id: string;
   owner_id: string;
   product_id: string | null;
   title: string | null;
   prompt: string | null;
+  script: string | null;
+  voiceover_text: string | null;
+  strategy: string | null;
+  captions: string[] | null;
+  scenes: SceneRow[] | null;
+  promo_messages: PromoMessage[] | null;
   video_url: string | null;
   thumbnail_url: string | null;
   status: string;
@@ -343,6 +364,21 @@ export interface RegisterSaleInput {
   customer_name?: string | null;
   customer_phone?: string | null;
   payment_method?: string;
+  source?: string;
+}
+
+/** A single enriched sale line for the unified sales center. */
+export interface SalesLedgerRow {
+  id: string;
+  name: string;
+  category: string | null;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+  customer_name: string | null;
+  created_at: string;
+  source: string;
+  payment_method: string | null;
 }
 
 export const salesApi = {
@@ -356,6 +392,34 @@ export const salesApi = {
     if (error) throw error;
     return data ?? [];
   },
+  /** Unified ledger: every sale line (mobile + web) with product, customer & source. */
+  async ledger(days = 90): Promise<SalesLedgerRow[]> {
+    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const { data, error } = await supabase
+      .from("order_items")
+      .select(
+        "id, name, quantity, unit_price, subtotal, created_at, products(category), orders!inner(customer_name, source, payment_method, channel)",
+      )
+      .gte("created_at", since)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((r: Record<string, unknown>) => {
+      const order = (r.orders ?? {}) as Record<string, unknown>;
+      const product = (r.products ?? {}) as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        category: (product.category as string) ?? null,
+        quantity: Number(r.quantity),
+        unit_price: Number(r.unit_price),
+        subtotal: Number(r.subtotal),
+        customer_name: (order.customer_name as string) ?? null,
+        created_at: String(r.created_at),
+        source: (order.source as string) ?? "mobile",
+        payment_method: (order.payment_method as string) ?? null,
+      };
+    });
+  },
   /** Registers a sale via the atomic register_sale RPC (stock, revenue, customer). */
   async register(input: RegisterSaleInput) {
     const { data, error } = await supabase.rpc("register_sale", {
@@ -365,6 +429,7 @@ export const salesApi = {
       _customer_name: input.customer_name ?? undefined,
       _customer_phone: input.customer_phone ?? undefined,
       _payment_method: input.payment_method ?? "cash",
+      _source: input.source ?? "mobile",
     });
     if (error) throw error;
     return data as { order_id: string; total: number; product: string; quantity: number };
@@ -381,7 +446,12 @@ export const videosApi = {
     if (productId) q = q.eq("product_id", productId);
     const { data, error } = await q;
     if (error) throw error;
-    return data ?? [];
+    return (data ?? []).map((v) => ({
+      ...v,
+      captions: (v.captions as string[] | null) ?? null,
+      scenes: (v.scenes as unknown as SceneRow[] | null) ?? null,
+      promo_messages: (v.promo_messages as unknown as PromoMessage[] | null) ?? null,
+    })) as GeneratedVideoRow[];
   },
 };
 
