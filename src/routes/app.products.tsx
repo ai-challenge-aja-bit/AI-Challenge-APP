@@ -25,13 +25,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { fmtFCFA, type ProductRow } from "@/lib/db";
-import { useProducts, useDeleteProduct, useSalesHistory } from "@/hooks/use-data";
+import { fmtFCFA, type ProductRow, type GeneratedVideoRow } from "@/lib/db";
+import { useProducts, useDeleteProduct, useSalesHistory, useVideos } from "@/hooks/use-data";
 import { ProductForm } from "@/components/ProductForm";
-import { VideoPlayer } from "@/components/VideoPlayer";
+import { PromoVideo } from "@/components/PromoVideo";
 import { analyzeProducts, PRODUCT_CLASS_META, type ProductClass, type ProductInsight, type SaleLite } from "@/lib/analytics";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/app/products")({
   head: () => ({ meta: [{ title: "Produits — FÈRÈ_SÔ" }] }),
@@ -41,25 +42,39 @@ export const Route = createFileRoute("/app/products")({
 const CLASS_FILTERS: { key: ProductClass | "all"; label: string }[] = [
   { key: "all", label: "Tous" },
   { key: "best_seller", label: "🏆 Top" },
-  { key: "fast_growing", label: "📈 Croissance" },
-  { key: "stable", label: "⚖️ Stable" },
-  { key: "slow_moving", label: "🐌 Lent" },
-  { key: "dead_stock", label: "❄️ Dormant" },
+  { key: "new_arrival", label: "✨ Nouveauté" },
+  { key: "trending", label: "📈 Tendance" },
+  { key: "slow_moving", label: "⚠️ Lent" },
+  { key: "dead_stock", label: "❌ Dormant" },
 ];
 
 function ProductsPage() {
   const { data: items = [], isLoading } = useProducts();
   const { data: sales = [] } = useSalesHistory(180);
+  const { data: videos = [] } = useVideos();
   const del = useDeleteProduct();
   const qc = useQueryClient();
+  const { lang } = useI18n();
 
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState<ProductClass | "all">("all");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [toDelete, setToDelete] = useState<ProductRow | null>(null);
-  const [videoOf, setVideoOf] = useState<ProductRow | null>(null);
+  const [videoOf, setVideoOf] = useState<{ product: ProductRow; video: GeneratedVideoRow } | null>(null);
   const [generating, setGenerating] = useState<string | null>(null);
+
+  // Latest generated video per product (one product → many videos, newest wins).
+  const videoMap = useMemo(() => {
+    const m = new Map<string, GeneratedVideoRow>();
+    for (const v of videos) {
+      if (!v.product_id) continue;
+      const prev = m.get(v.product_id);
+      if (!prev || new Date(v.created_at) > new Date(prev.created_at)) m.set(v.product_id, v);
+    }
+    return m;
+  }, [videos]);
+
 
   const insights = useMemo(() => analyzeProducts(items, sales as SaleLite[]), [items, sales]);
   const insightMap = useMemo(() => {
@@ -91,13 +106,22 @@ function ProductsPage() {
     setGenerating(p.id);
     try {
       const { data, error } = await supabase.functions.invoke("generate-video", {
-        body: { product_id: p.id, name: p.name, description: p.description, category: p.category },
+        body: {
+          product_id: p.id,
+          name: p.name,
+          description: p.description,
+          category: p.category,
+          price: p.selling_price,
+          image_url: p.image_url,
+        },
       });
       if (error) throw error;
-      toast.success("Vidéo promo générée", { description: "Disponible sur le produit." });
+      toast.success("Campagne vidéo générée", { description: "Scènes, script et voix-off uniques créés." });
       qc.invalidateQueries({ queryKey: ["products"] });
-      qc.invalidateQueries({ queryKey: ["videos"] });
-      if (data?.video_url) setVideoOf({ ...p, video_url: data.video_url, thumbnail_url: data.thumbnail_url });
+      const fresh = await qc.fetchQuery({ queryKey: ["videos", "all"], queryFn: () => import("@/lib/db").then((m) => m.videosApi.list()) });
+      const latest = (fresh as GeneratedVideoRow[]).find((v) => v.product_id === p.id) ?? null;
+      if (latest) setVideoOf({ product: p, video: latest });
+      else if (data?.video) setVideoOf({ product: p, video: data.video as GeneratedVideoRow });
     } catch (e) {
       toast.error("Échec de génération", { description: (e as Error).message });
     } finally {
@@ -185,9 +209,9 @@ function ProductsPage() {
                       <Film className="h-6 w-6" />
                     </div>
                   )}
-                  {p.video_url && (
+                  {videoMap.has(p.id) && (
                     <button
-                      onClick={() => setVideoOf(p)}
+                      onClick={() => setVideoOf({ product: p, video: videoMap.get(p.id)! })}
                       className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-foreground/70 px-2 py-0.5 text-[10px] font-semibold text-background"
                     >
                       <Video className="h-3 w-3" /> Vidéo IA
@@ -272,17 +296,51 @@ function ProductsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Video dialog */}
+      {/* Video dialog — plays this product's own unique campaign */}
       <Dialog open={!!videoOf} onOpenChange={(o) => !o && setVideoOf(null)}>
-        <DialogContent className="rounded-3xl">
+        <DialogContent className="max-h-[88dvh] overflow-y-auto rounded-3xl">
           <DialogHeader>
-            <DialogTitle className="font-display">{videoOf?.name}</DialogTitle>
+            <DialogTitle className="font-display">{videoOf?.product.name}</DialogTitle>
           </DialogHeader>
-          {videoOf?.video_url && (
-            <VideoPlayer src={videoOf.video_url} poster={videoOf.thumbnail_url} className="aspect-video" />
+          {videoOf && (
+            <div className="space-y-3">
+              <PromoVideo video={videoOf.video} lang={lang} className="aspect-[4/5] w-full" />
+              {videoOf.video.strategy && (
+                <div className="rounded-2xl bg-secondary p-3 text-xs">
+                  <p className="mb-1 font-semibold text-foreground">🎯 Stratégie</p>
+                  <p className="text-muted-foreground">{videoOf.video.strategy}</p>
+                </div>
+              )}
+              {videoOf.video.script && (
+                <div className="rounded-2xl bg-secondary p-3 text-xs">
+                  <p className="mb-1 font-semibold text-foreground">🎬 Script</p>
+                  <p className="whitespace-pre-line text-muted-foreground">{videoOf.video.script}</p>
+                </div>
+              )}
+              {videoOf.video.voiceover_text && (
+                <div className="rounded-2xl bg-secondary p-3 text-xs">
+                  <p className="mb-1 font-semibold text-foreground">🎙️ Voix-off</p>
+                  <p className="text-muted-foreground">{videoOf.video.voiceover_text}</p>
+                </div>
+              )}
+              {!!videoOf.video.promo_messages?.length && (
+                <div className="rounded-2xl bg-secondary p-3 text-xs">
+                  <p className="mb-2 font-semibold text-foreground">📣 Messages promo</p>
+                  <div className="space-y-2">
+                    {videoOf.video.promo_messages.map((m, i) => (
+                      <div key={i} className="rounded-xl bg-card p-2">
+                        <span className="text-[10px] font-bold uppercase text-primary">{m.channel}</span>
+                        <p className="text-muted-foreground">{m.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </DialogContent>
       </Dialog>
+
 
       {/* Delete confirm */}
       <AlertDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)}>

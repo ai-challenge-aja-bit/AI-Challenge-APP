@@ -16,7 +16,8 @@ const daysAgo = (n: number) => now() - n * DAY;
 
 export type ProductClass =
   | "best_seller"
-  | "fast_growing"
+  | "new_arrival"
+  | "trending"
   | "stable"
   | "slow_moving"
   | "dead_stock";
@@ -26,11 +27,19 @@ export const PRODUCT_CLASS_META: Record<
   { label: string; cls: string; emoji: string }
 > = {
   best_seller: { label: "Meilleure vente", cls: "bg-gold/20 text-gold-foreground", emoji: "🏆" },
-  fast_growing: { label: "En croissance", cls: "bg-primary/15 text-primary", emoji: "📈" },
+  new_arrival: { label: "Nouveauté", cls: "bg-primary/15 text-primary", emoji: "✨" },
+  trending: { label: "Tendance", cls: "bg-primary/15 text-primary", emoji: "📈" },
   stable: { label: "Stable", cls: "bg-secondary text-secondary-foreground", emoji: "⚖️" },
-  slow_moving: { label: "Vente lente", cls: "bg-muted text-muted-foreground", emoji: "🐌" },
-  dead_stock: { label: "Stock dormant", cls: "bg-destructive/15 text-destructive", emoji: "❄️" },
+  slow_moving: { label: "Vente lente", cls: "bg-muted text-muted-foreground", emoji: "⚠️" },
+  dead_stock: { label: "Stock dormant", cls: "bg-destructive/15 text-destructive", emoji: "❌" },
 };
+
+const NEW_ARRIVAL_DAYS = 30;
+
+/** True while a product is within its automatic "New Arrival" window. */
+export function isNewArrival(product: ProductRow): boolean {
+  return new Date(product.created_at).getTime() >= daysAgo(NEW_ARRIVAL_DAYS);
+}
 
 export interface ProductInsight {
   product: ProductRow;
@@ -105,12 +114,17 @@ function classifyProduct(
   bestThreshold: number,
 ): ProductClass {
   const { unitsSold, last30, trendPct, daysSinceLastSale } = b;
-  // Never sold, or no sale in 45+ days → dormant.
-  if (unitsSold === 0 || (daysSinceLastSale != null && daysSinceLastSale >= 45)) return "dead_stock";
-  // Strong sellers.
+  const isNew = isNewArrival(b.product);
+  // Never sold and no longer new → dormant.
+  if (unitsSold === 0 && !isNew) return "dead_stock";
+  // No sale in 45+ days → dormant.
+  if (daysSinceLastSale != null && daysSinceLastSale >= 45) return "dead_stock";
+  // Strong sellers (AI Best Seller).
   if (unitsSold >= bestThreshold && last30 > 0) return "best_seller";
-  // Growing fast (≥20% vs previous month).
-  if (trendPct != null && trendPct >= 0.2 && last30 > 0) return "fast_growing";
+  // Growing fast (≥20% vs previous month) → Trending.
+  if (trendPct != null && trendPct >= 0.2 && last30 > 0) return "trending";
+  // Recently added → New Arrival.
+  if (isNew) return "new_arrival";
   // Some recent movement but slow.
   if (last30 === 0 || (daysSinceLastSale != null && daysSinceLastSale >= 21)) return "slow_moving";
   return "stable";
@@ -138,7 +152,7 @@ function buildProductRecs(
   if (b.daysOfStock != null && b.daysOfStock <= 5 && b.product.quantity > 0) {
     recs.push(`Stock épuisé dans ~${b.daysOfStock} jours — pensez à réapprovisionner.`);
   }
-  if (b.product.quantity === 0 && (cls === "best_seller" || cls === "fast_growing")) {
+  if (b.product.quantity === 0 && (cls === "best_seller" || cls === "trending")) {
     recs.push(`En rupture alors qu'il se vend bien — réapprovisionnez vite.`);
   }
   if (cls === "dead_stock" && b.product.quantity > 0) {
@@ -278,7 +292,7 @@ export function buildBI(
     const dir = revenueTrendPct >= 0 ? "hausse" : "baisse";
     insightsText.push(`Chiffre d'affaires en ${dir} de ${Math.round(Math.abs(revenueTrendPct) * 100)}% sur 30 jours.`);
   }
-  const restock = insights.find((i) => i.daysOfStock != null && i.daysOfStock <= 7 && (i.classification === "best_seller" || i.classification === "fast_growing"));
+  const restock = insights.find((i) => i.daysOfStock != null && i.daysOfStock <= 7 && (i.classification === "best_seller" || i.classification === "trending"));
   if (restock) {
     insightsText.push(`Réapprovisionnez « ${restock.product.name} » avant la semaine prochaine.`);
   }

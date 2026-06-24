@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fmtFCFA, type ProductRow } from "@/lib/db";
 import { useProducts, useOrders, useSalesHistory, useRegisterSale } from "@/hooks/use-data";
 import { useSpeechToText, speak } from "@/hooks/use-voice";
@@ -20,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { SalesCenter } from "@/components/SalesCenter";
 
 export const Route = createFileRoute("/app/sales")({
   head: () => ({ meta: [{ title: "Ventes — FÈRÈ_SÔ" }] }),
@@ -123,12 +125,20 @@ function SalesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-extrabold">Enregistrer une vente</h1>
-        <p className="text-xs text-muted-foreground">Touchez un produit ou parlez à votre copilote</p>
+        <h1 className="font-display text-2xl font-extrabold">Centre des ventes</h1>
+        <p className="text-xs text-muted-foreground">Ventes mobile &amp; web unifiées</p>
       </div>
 
+      <Tabs defaultValue="new">
+        <TabsList className="grid w-full grid-cols-2 rounded-full">
+          <TabsTrigger value="new" className="rounded-full">Nouvelle vente</TabsTrigger>
+          <TabsTrigger value="center" className="rounded-full">Toutes les ventes</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="new" className="mt-4 space-y-5">
       {/* Today summary */}
       <Card className="rounded-2xl border-none bg-gradient-brand p-4 text-primary-foreground shadow-card">
+
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs opacity-80">Ventes du jour</p>
@@ -231,8 +241,15 @@ function SalesPage() {
           </div>
         </section>
       )}
+        </TabsContent>
+
+        <TabsContent value="center" className="mt-4">
+          <SalesCenter />
+        </TabsContent>
+      </Tabs>
 
       {/* Sale dialog */}
+
       <Dialog open={!!active} onOpenChange={(o) => !o && setActive(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl">
           <DialogHeader><DialogTitle className="font-display">Vendre {active?.name}</DialogTitle></DialogHeader>
