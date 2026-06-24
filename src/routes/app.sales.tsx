@@ -125,12 +125,20 @@ function SalesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="font-display text-2xl font-extrabold">Enregistrer une vente</h1>
-        <p className="text-xs text-muted-foreground">Touchez un produit ou parlez à votre copilote</p>
+        <h1 className="font-display text-2xl font-extrabold">Centre des ventes</h1>
+        <p className="text-xs text-muted-foreground">Ventes mobile &amp; web unifiées</p>
       </div>
 
+      <Tabs defaultValue="new">
+        <TabsList className="grid w-full grid-cols-2 rounded-full">
+          <TabsTrigger value="new" className="rounded-full">Nouvelle vente</TabsTrigger>
+          <TabsTrigger value="center" className="rounded-full">Toutes les ventes</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="new" className="mt-4 space-y-5">
       {/* Today summary */}
       <Card className="rounded-2xl border-none bg-gradient-brand p-4 text-primary-foreground shadow-card">
+
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs opacity-80">Ventes du jour</p>
