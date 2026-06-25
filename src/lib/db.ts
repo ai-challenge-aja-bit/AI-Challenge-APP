@@ -49,6 +49,7 @@ export interface CustomerRow {
   orders_count: number;
   last_order: string | null;
   avatar_url: string | null;
+  origin: string;
   created_at: string;
   updated_at: string;
 }
@@ -452,6 +453,39 @@ export const videosApi = {
       scenes: (v.scenes as unknown as SceneRow[] | null) ?? null,
       promo_messages: (v.promo_messages as unknown as PromoMessage[] | null) ?? null,
     })) as GeneratedVideoRow[];
+  },
+};
+
+// ============ MARKETING CAMPAIGNS ============
+export interface CampaignRow {
+  id: string;
+  owner_id: string;
+  channel: string;
+  title: string | null;
+  content: string | null;
+  status: string;
+  product_id: string | null;
+  reach: number;
+  clicks: number;
+  conversions: number;
+  revenue: number;
+  sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const campaignsApi = {
+  async list(): Promise<CampaignRow[]> {
+    const { data, error } = await supabase
+      .from("marketing_campaigns")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []) as CampaignRow[];
+  },
+  async remove(id: string): Promise<void> {
+    const { error } = await supabase.from("marketing_campaigns").delete().eq("id", id);
+    if (error) throw error;
   },
 };
 

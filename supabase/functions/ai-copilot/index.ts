@@ -50,18 +50,26 @@ Deno.serve(async (req) => {
     await supabase.from("ai_conversations").insert({ owner_id: user.id, role: "user", content: message });
 
     const langName = LANG_NAMES[lang] ?? "français";
+    const memory = await buildBusinessMemory(supabase, user.id);
+
     const messages: Msg[] = [
       {
         role: "system",
         content:
-          "Tu es le Copilote IA de FÈRÈ_SÔ, l'assistant commercial intelligent des PME africaines. " +
+          "Tu es le Copilote IA de FÈRÈ_SÔ, le cerveau commercial intelligent des PME africaines. " +
           `L'utilisateur parle ${langName}. RÉPONDS TOUJOURS en ${langName}, de façon courte, claire et chaleureuse. ` +
-          "Tu comprends les commandes naturelles même imparfaites ou avec un accent (ex: « J'ai vendu 5 bouteilles d'huile », « Ajoute 20 sacs de riz », « Montre mes clients VIP », « Combien de riz me reste-t-il ? »). " +
-          "Agis DIRECTEMENT avec les outils — n'exige pas de confirmations multiples. Quand l'utilisateur dit avoir vendu quelque chose, appelle register_sale immédiatement. " +
-          "Si un produit n'est pas trouvé, propose le nom le plus proche. Si une quantité ou un prix manque vraiment, pose UNE seule question brève. " +
-          "Confirme chaque action avec des chiffres précis en FCFA. Sois proactif: signale les ruptures et les réapprovisionnements utiles.",
+          "Tu comprends parfaitement les commandes naturelles, imparfaites, avec accent, bruit de fond ou langues mélangées " +
+          "(français, anglais, bambara, pulaar, malinké, wolof). Exemples : « J'ai vendu 5 bouteilles d'huile », « Add 20 bags of rice », « N b'a fɛ ka riz 20 fara stock la ». " +
+          "\n\nMÉMOIRE MÉTIER (utilise-la AVANT de poser une question — tu connais déjà ces données) :\n" + memory +
+          "\n\nRÈGLES :\n" +
+          "1. Agis DIRECTEMENT avec les outils, sans confirmation multiple. Si l'utilisateur dit avoir vendu quelque chose, appelle register_sale immédiatement.\n" +
+          "2. Tu connais déjà les produits, catégories, clients et stocks ci-dessus — ne redemande JAMAIS une info que tu as déjà.\n" +
+          "3. Si un produit n'existe pas mais ressemble à un existant, utilise l'existant. Sinon propose de le créer.\n" +
+          "4. Création de produit par la voix : si le commerçant veut créer un produit, appelle add_product (un SKU est généré automatiquement). Si le nom manque vraiment, pose UNE seule question brève, puis continue l'étape suivante (prix, quantité) en te souvenant des réponses précédentes.\n" +
+          "5. Confirme chaque action avec des chiffres précis en FCFA et l'état du stock après l'opération.\n" +
+          "6. Sois proactif : signale ruptures, réapprovisionnements et opportunités.",
       },
-      ...history.slice(-10),
+      ...history.slice(-12),
       { role: "user", content: message },
     ];
 
@@ -231,19 +239,29 @@ async function runTool(
       return { ok: true, product: p.name, price };
     }
     case "add_product": {
-      const { data } = await supabase
+      const name = String(args.name).trim();
+      const existing = await findProduct(supabase, ownerId, name);
+      if (existing) {
+        return { error: "already_exists", message: `${existing.name} existe déjà (stock: ${existing.quantity}). Veux-tu ajouter du stock ?`, product: existing.name, stock: existing.quantity };
+      }
+      const prefix = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase() || "PRD";
+      const sku = `${prefix}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+      const qty = Number(args.quantity ?? 0);
+      const { data, error } = await supabase
         .from("products")
         .insert({
           owner_id: ownerId,
-          name: String(args.name),
+          name,
+          sku,
           selling_price: Number(args.selling_price ?? 0),
-          quantity: Number(args.quantity ?? 0),
+          quantity: qty,
           category: args.category ? String(args.category) : null,
         })
         .select()
         .single();
-      actions.push(`Produit créé: ${data?.name}`);
-      return { ok: true, product: data?.name };
+      if (error) return { error: error.message };
+      actions.push(`Produit créé: ${data?.name} (SKU ${sku}, stock ${qty})`);
+      return { ok: true, product: data?.name, sku, quantity: qty, price: data?.selling_price, category: data?.category };
     }
     case "register_sale": {
       const p = await findProduct(supabase, ownerId, String(args.product_name));
@@ -316,6 +334,26 @@ async function runTool(
     default:
       return { error: "Outil inconnu" };
   }
+}
+
+// Compact, token-efficient snapshot of the business so the model never asks
+// for things it already knows (products, categories, stock, customers...).
+async function buildBusinessMemory(supabase: SupabaseClient, ownerId: string): Promise<string> {
+  const [{ data: products }, { data: customers }, { count: custCount }] = await Promise.all([
+    supabase.from("products").select("name, category, quantity, selling_price, low_stock_threshold").eq("owner_id", ownerId).order("quantity", { ascending: true }).limit(60),
+    supabase.from("customers").select("name").eq("owner_id", ownerId).order("total_spent", { ascending: false }).limit(15),
+    supabase.from("customers").select("id", { count: "exact", head: true }).eq("owner_id", ownerId),
+  ]);
+  const prods = products ?? [];
+  if (prods.length === 0) return "Aucun produit enregistré pour l'instant. Tu peux en créer par la voix.";
+  const cats = [...new Set(prods.map((p) => p.category).filter(Boolean))];
+  const low = prods.filter((p) => p.quantity <= (p.low_stock_threshold ?? 5));
+  const lines: string[] = [];
+  lines.push(`Produits (${prods.length}) : ` + prods.slice(0, 40).map((p) => `${p.name} [${p.category ?? "—"}, stock ${p.quantity}, ${p.selling_price} FCFA]`).join(" ; "));
+  lines.push(`Catégories : ${cats.length ? cats.join(", ") : "aucune"}`);
+  if (low.length) lines.push(`Stock faible : ${low.map((p) => `${p.name} (${p.quantity})`).join(", ")}`);
+  lines.push(`Clients : ${custCount ?? 0} au total. Principaux : ${(customers ?? []).map((c) => c.name).slice(0, 10).join(", ") || "aucun"}`);
+  return lines.join("\n");
 }
 
 function json(body: unknown, status = 200) {

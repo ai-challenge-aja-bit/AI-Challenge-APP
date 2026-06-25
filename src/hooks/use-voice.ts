@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LangCode } from "@/lib/i18n";
 
 // Minimal typings for the Web Speech API (not in TS DOM lib by default).
+interface SpeechAlt { transcript: string; confidence?: number }
 interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
@@ -11,11 +12,35 @@ interface SpeechRecognitionLike {
   stop: () => void;
   abort: () => void;
   onresult:
-    | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void)
+    | ((e: { results: ArrayLike<ArrayLike<SpeechAlt> & { isFinal: boolean }> }) => void)
     | null;
   onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   onspeechend: (() => void) | null;
+}
+
+/**
+ * Prime the microphone with noise-suppression constraints. On most browsers
+ * this applies echo cancellation / noise suppression to the capture pipeline
+ * used by speech recognition — crucial for noisy markets, shops and outdoors.
+ */
+let micPrimed = false;
+async function primeMic(): Promise<void> {
+  if (micPrimed || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      } as MediaTrackConstraints,
+    });
+    // Release immediately; the constraints stay associated with the device.
+    stream.getTracks().forEach((t) => t.stop());
+    micPrimed = true;
+  } catch {
+    /* permission denied or unsupported — recognition still works */
+  }
 }
 
 /**
@@ -90,6 +115,7 @@ export function useSpeechToText(
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const finalRef = useRef("");
   const lastInterimRef = useRef("");
+  const confRef = useRef(0);
   const cbRef = useRef(onResult);
   const interimRef = useRef(options.onInterim);
   cbRef.current = onResult;
@@ -104,17 +130,24 @@ export function useSpeechToText(
     rec.lang = speechLocale(lang);
     rec.continuous = false;
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5;
 
     rec.onresult = (e) => {
       let interim = "";
       let final = "";
       for (let i = 0; i < e.results.length; i++) {
         const res = e.results[i];
-        // Pick the highest-confidence alternative when available for accuracy.
-        const transcript = res[0]?.transcript ?? "";
-        if (res.isFinal) final += transcript;
-        else interim += transcript;
+        // Choose the highest-confidence alternative for noise resistance.
+        let best: SpeechAlt | null = null;
+        for (let a = 0; a < res.length; a++) {
+          const alt = res[a];
+          if (!best || (alt.confidence ?? 0) > (best.confidence ?? 0)) best = alt;
+        }
+        const transcript = best?.transcript ?? res[0]?.transcript ?? "";
+        if (res.isFinal) {
+          final += transcript;
+          confRef.current = best?.confidence ?? confRef.current;
+        } else interim += transcript;
       }
       if (interim) {
         lastInterimRef.current = interim;
@@ -153,13 +186,17 @@ export function useSpeechToText(
     if (!recRef.current) return;
     finalRef.current = "";
     lastInterimRef.current = "";
-    try {
-      setListening(true);
-      recRef.current.start();
-    } catch {
-      // Calling start() twice throws; reset state so the next tap works.
-      setListening(false);
-    }
+    confRef.current = 0;
+    // Apply noise-suppression constraints, then start recognition.
+    void primeMic().finally(() => {
+      try {
+        setListening(true);
+        recRef.current!.start();
+      } catch {
+        // Calling start() twice throws; reset state so the next tap works.
+        setListening(false);
+      }
+    });
   }, []);
 
   const stop = useCallback(() => {

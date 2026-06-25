@@ -14,6 +14,7 @@ import {
   inventoryApi,
   salesApi,
   videosApi,
+  campaignsApi,
   notificationsApi,
   type ProductRow,
   type ServiceRow,
@@ -40,6 +41,9 @@ export function useRealtimeSync() {
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "generated_videos" }, () => {
         qc.invalidateQueries({ queryKey: ["videos"] });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "marketing_campaigns" }, () => {
+        qc.invalidateQueries({ queryKey: ["campaigns"] });
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "notifications" }, () => {
         qc.invalidateQueries({ queryKey: ["notifications"] });
@@ -233,6 +237,22 @@ export const useVideos = (productId?: string) =>
     queryKey: ["videos", productId ?? "all"],
     queryFn: () => videosApi.list(productId),
   });
+
+// ---------- MARKETING CAMPAIGNS ----------
+export const useCampaigns = () =>
+  useQuery({ queryKey: ["campaigns"], queryFn: campaignsApi.list });
+
+export function useDeleteCampaign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => campaignsApi.remove(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["campaigns"] });
+      toast.success("Campagne supprimée");
+    },
+    onError: (e: Error) => toast.error("Échec", { description: e.message }),
+  });
+}
 
 // ---------- NOTIFICATIONS ----------
 export const useNotifications = () =>

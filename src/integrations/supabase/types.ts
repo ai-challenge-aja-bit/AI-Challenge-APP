@@ -246,35 +246,61 @@ export type Database = {
       marketing_campaigns: {
         Row: {
           channel: string
+          clicks: number
           content: string | null
+          conversions: number
           created_at: string
           id: string
           owner_id: string
+          product_id: string | null
+          reach: number
+          revenue: number
+          sent_at: string | null
           status: string
           title: string | null
           updated_at: string
         }
         Insert: {
           channel?: string
+          clicks?: number
           content?: string | null
+          conversions?: number
           created_at?: string
           id?: string
           owner_id: string
+          product_id?: string | null
+          reach?: number
+          revenue?: number
+          sent_at?: string | null
           status?: string
           title?: string | null
           updated_at?: string
         }
         Update: {
           channel?: string
+          clicks?: number
           content?: string | null
+          conversions?: number
           created_at?: string
           id?: string
           owner_id?: string
+          product_id?: string | null
+          reach?: number
+          revenue?: number
+          sent_at?: string | null
           status?: string
           title?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "marketing_campaigns_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       notifications: {
         Row: {
@@ -685,6 +711,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      channel_summary: {
+        Args: { _days?: number }
+        Returns: {
+          channel: string
+          customers: number
+          orders: number
+          revenue: number
+          units: number
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
