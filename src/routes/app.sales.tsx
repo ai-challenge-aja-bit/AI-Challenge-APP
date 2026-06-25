@@ -35,6 +35,14 @@ const PAYMENTS = [
   { value: "credit", label: "Crédit", icon: HandCoins },
 ] as const;
 
+const SALE_CHANNELS = [
+  { value: "mobile", label: "Boutique" },
+  { value: "facebook", label: "Facebook" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "sms", label: "SMS" },
+  { value: "web", label: "Web" },
+] as const;
+
 function SalesPage() {
   const { lang } = useI18n();
   const { data: products = [], isLoading } = useProducts();
@@ -50,6 +58,7 @@ function SalesPage() {
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
   const [payment, setPayment] = useState("cash");
+  const [saleChannel, setSaleChannel] = useState("mobile");
   const [voiceBusy, setVoiceBusy] = useState(false);
 
   // Frequent products: most sold in last 90 days, fallback to all products.
@@ -77,6 +86,7 @@ function SalesPage() {
     setCustName("");
     setCustPhone("");
     setPayment("cash");
+    setSaleChannel("mobile");
   };
 
   const total = active ? (Number(unitPrice) || 0) * (Number(qty) || 0) : 0;
@@ -94,6 +104,7 @@ function SalesPage() {
         customer_name: custName || null,
         customer_phone: custPhone || null,
         payment_method: payment,
+        source: saleChannel,
       });
       toast.success("Vente enregistrée ✅", { description: `${r.quantity} × ${active.name} · ${fmtFCFA(r.total)}` });
       setActive(null);
@@ -285,6 +296,24 @@ function SalesPage() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              <div>
+                <Label className="text-xs">Canal de vente</Label>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {SALE_CHANNELS.map((c) => (
+                    <button
+                      key={c.value}
+                      onClick={() => setSaleChannel(c.value)}
+                      className={cn(
+                        "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                        saleChannel === c.value ? "border-transparent bg-gradient-brand text-primary-foreground" : "bg-card text-muted-foreground",
+                      )}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 

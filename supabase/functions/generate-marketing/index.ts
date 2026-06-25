@@ -12,10 +12,9 @@ const cors = {
 };
 
 const channelBrief: Record<string, string> = {
-  facebook: "Post Facebook accrocheur avec emojis et hashtags locaux.",
-  whatsapp: "Message WhatsApp chaleureux et direct invitant à commander.",
-  sms: "SMS très court (160 caractères max), sans accents superflus.",
-  desc: "Description produit vendeuse et professionnelle.",
+  facebook: "Post Facebook accrocheur (Page + Boutique) avec accroche forte, emojis, hashtags locaux et appel à l'action « Commandez maintenant ».",
+  whatsapp: "Message WhatsApp Business chaleureux et direct, personnel, invitant à répondre pour commander.",
+  sms: "SMS très court (160 caractères max), sans accents superflus, avec offre claire et numéro/action.",
 };
 
 Deno.serve(async (req) => {
@@ -29,7 +28,7 @@ Deno.serve(async (req) => {
     const user = userData.user;
     if (!user) return json({ error: "Non authentifié" }, 401);
 
-    const { channel, product_name, price, description } = await req.json();
+    const { channel, product_id, product_name, price, description } = await req.json();
     const brief = channelBrief[channel] ?? channelBrief.facebook;
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -53,6 +52,7 @@ Deno.serve(async (req) => {
     await supabase.from("marketing_campaigns").insert({
       owner_id: user.id,
       channel,
+      product_id: product_id ?? null,
       title: `${product_name} — ${channel}`,
       content,
       status: "generated",
